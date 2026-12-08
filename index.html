@@ -1233,16 +1233,24 @@ function buildExportDataFrom(id,s){
       const comp=elem?.components[compIdx];
       compName=comp?.comp||"";compUnit=comp?.unit||"N";
     }
+    // bldgIdx interno: Sitio→0, Edificio→e, Pisos→e*10+p. Se exporta decodificado
+    // (igual que la app Flutter): edificioIdx = e, pisoIdx = p.
+    const esPiso=elem?.cat==="Pisos";
+    const eIdx=esPiso?Math.floor(bldgIdx/10):bldgIdx;
+    const pIdx=esPiso?bldgIdx%10:0;
+    const nEd=(s.buildings||[])[eIdx]?.nombre||`Edificio ${eIdx+1}`;
     evals.push({key,categoria:elem?.cat,elemento:elem?.name,elementoNum:elemNum,
       componente:compName,unidad:compUnit,instancia:instance,
-      edificioIdx:bldgIdx,edificio:(s.buildings||[])[bldgIdx]?.nombre||`Edificio ${bldgIdx+1}`,
+      edificio:nEd+(esPiso?` / Piso ${pIdx+1}`:""),edificioIdx:eIdx,pisoIdx:pIdx,
       cantidad:val.cantidad||"",anioUltimoReemplazo:val.anioReemp||"",
       condicion:val.condicion||"",ajusteAnios:val.ajuste||"",
       informacionAdicional:val.info||""
     });
   });
+  const blds=(s.buildings||[]).slice(0,s.header?.numEdif||1);
+  const whq=(s.header&&s.header.whq)||(blds.find(b=>b&&b.numWHQ)||{}).numWHQ||"";
   return{version:"DC-97-S",evalId:id,exportDate:new Date().toISOString(),
-    header:s.header,buildings:(s.buildings||[]).slice(0,s.header?.numEdif||1),
+    header:{...s.header,whq,latitud:s.header?.latitud??null,longitud:s.header?.longitud??null},buildings:blds,
     hiddenElems:s.hiddenElems||[],evaluacion:evals};
 }
 
@@ -1324,7 +1332,7 @@ function duplicateEval(){
 
 // Crea/actualiza una evaluación a partir del formato JSON compartido (usado por JSON y Excel)
 function importarDatos(imported){
-  const newId=imported.evalId||genId();
+  const newId=imported.uuid||imported.evalId||genId();
   const s=freshState();
   if(imported.header)s.header=imported.header;
   if(imported.buildings)s.buildings=imported.buildings;
@@ -1673,7 +1681,7 @@ const XL=(()=>{
       if(!cant)avisos.push(`Fila ${r}: «${nom}» sin cantidad`);
       if(!cond)avisos.push(`Fila ${r}: «${nom}» sin condición`);
       const b=eIdx<edifs.length?edifs[eIdx]:{nombre:`Edificio ${eIdx+1}`};
-      const etiqueta=secc[0]==="sitio"?"Sitio":(secc[0]==="edif"?b.nombre:`${b.nombre} / Piso ${pIdx+1}`);
+      const etiqueta=secc[0]==="sitio"?(edifs[0]?edifs[0].nombre:"Edificio 1"):(secc[0]==="edif"?b.nombre:`${b.nombre} / Piso ${pIdx+1}`);
       out.push({key,categoria:el.cat,elemento:el.name,elementoNum:num,componente:nom,unidad,
         instancia:custom?0:inst,edificioIdx:eIdx,pisoIdx:pIdx,edificio:etiqueta,
         cantidad:cant,anioUltimoReemplazo:anio,condicion:cond,ajusteAnios:ajuste,
