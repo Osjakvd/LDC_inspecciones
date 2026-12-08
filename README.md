@@ -20,8 +20,9 @@ vaciado (`vaciar_al_excel.py`) funciona con cualquiera de las dos.
 |---|---|
 | `index.html` | La PWA completa (HTML/JS, autónoma) |
 | `manifest.json` | Configuración PWA (ícono, nombre) |
-| `sw.js` | Service Worker para modo offline |
+| `sw.js` | Service Worker para modo offline (subir `CACHE` al cambiar `index.html`) |
 | `vaciar_al_excel.py` | Script Python: vuelca el JSON al DC-97-S.xlsm |
+| `excel_a_json.py` | Script Python: Excel DC-97-S llenado → JSON (referencia de la importación) |
 | `ldc_inspecciones/` | Proyecto de la app Flutter (opcional) |
 | `README.md` | Este archivo |
 
@@ -58,6 +59,30 @@ vaciado (`vaciar_al_excel.py`) funciona con cualquiera de las dos.
    agregar uno **personalizado**, u **ocultar** elementos que no apliquen.
 4. **Exportar** — Descarga `DC97_<WHQ>_<AAAAMMDD>.json` (también sirve de
    respaldo y se puede re-importar).
+
+## Importar desde Excel
+
+En la pantalla de inicio, **Importar desde Excel (DC-97-S)** permite elegir un
+`.xlsm` o `.xlsx` del formulario ya llenado. La app lo analiza **en el propio
+dispositivo** (sin internet, sin servidor, sin librerías) y muestra una
+**vista previa**: datos del sitio, edificios, componentes reconocidos, personalizados,
+ajustes manuales y advertencias. Al confirmar crea la evaluación; si ya existe
+una con el mismo WHQ y fecha, ofrece **reemplazarla** o **crear una nueva**.
+
+Qué se importa y cómo:
+- Encabezado, edificios (con sus pisos) y componentes de Sitio / Edificio / Piso.
+- Los componentes se reconocen por número de elemento + nombre; los que no están en
+  el catálogo se importan como **personalizados** (unidad tomada del Excel).
+- El "Ajuste de años restantes" solo se importa si fue escrito a mano (si es la
+  fórmula por defecto, se deja vacío).
+- Latitud/longitud y elementos ocultos no existen en el Excel y quedan vacíos.
+- Si el Excel se generó con un script y nunca se abrió en Excel (sin valores
+  calculados), las secciones se infieren por su estructura y se avisa.
+- Los textos con `<`, `>` o `"` se reemplazan por `‹`, `›`, `”` por seguridad.
+
+Requiere un navegador reciente (Chrome/Edge 103+, Safari 16.4+, Firefox 113+).
+El script `excel_a_json.py` hace la misma conversión desde la línea de comandos y
+es la referencia de la lógica; mantener ambos sincronizados.
 
 ## Valores de condición
 
