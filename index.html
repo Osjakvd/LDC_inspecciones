@@ -209,6 +209,23 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
 .modal-sheet h3{font-size:16px;font-weight:600;color:var(--txt0);margin-bottom:6px;text-align:center}
 .modal-sheet p{font-size:13px;color:var(--txt1);text-align:center;margin-bottom:20px;line-height:1.5}
 .modal-btns{display:flex;flex-direction:column;gap:8px}
+/* Importar desde Excel */
+#xl-overlay{position:fixed;inset:0;background:rgba(0,0,0,.7);display:none;align-items:flex-end;justify-content:center;z-index:510;padding:0 0 env(safe-area-inset-bottom)}
+#xl-overlay.show{display:flex}
+.xl-sheet{max-height:90vh;overflow-y:auto;padding-bottom:24px}
+.xl-file{font-size:12px;color:var(--txt2);text-align:center;margin-bottom:14px;word-break:break-all}
+.xl-sec{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--txt2);margin:14px 0 6px}
+.xl-sec.warn{color:var(--warn)}
+.xl-box{background:var(--bg2);border:1px solid var(--border);border-radius:var(--radius-sm);padding:10px 12px;font-size:13px;color:var(--txt1);line-height:1.5;word-break:break-word}
+.xl-box strong{color:var(--txt0)}
+.xl-row{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid var(--border2);font-size:13px;color:var(--txt1)}
+.xl-row:last-child{border-bottom:none}
+.xl-row span:last-child{color:var(--txt2);white-space:nowrap}
+.xl-pills{display:flex;flex-wrap:wrap;gap:6px;margin-top:12px}
+.xl-warns{max-height:150px;overflow-y:auto;font-size:12px;color:var(--warn);line-height:1.45}
+.xl-warns div{padding:3px 0}
+.xl-note{font-size:12px;color:var(--txt0);background:rgba(59,130,246,.12);border:1px solid var(--accent);border-radius:var(--radius-sm);padding:8px 10px;margin:12px 0;line-height:1.45}
+.xl-sheet .modal-btns{margin-top:16px}
 
 ::-webkit-scrollbar{width:4px}
 ::-webkit-scrollbar-track{background:transparent}
@@ -242,6 +259,11 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
       <span>Importar JSON externo</span>
     </button>
     <input type="file" id="import-file" accept=".json" style="display:none" onchange="handleImport(event)">
+    <button class="btn-import" onclick="document.getElementById('import-excel').click()">
+      <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 00-2 2v14a2 2 0 002 2h10a2 2 0 002-2V8l-5-5zM14 3v5h5M9 13l4 4m0-4l-4 4"/></svg>
+      <span>Importar desde Excel (DC-97-S)</span>
+    </button>
+    <input type="file" id="import-excel" accept=".xlsm,.xlsx,application/vnd.ms-excel.sheet.macroEnabled.12,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none" onchange="handleImportExcel(event)">
   </div>
 </div>
 
@@ -425,6 +447,7 @@ input[type=number]::-webkit-inner-spin-button{-webkit-appearance:none}
     </div>
   </div>
 </div>
+<div id="xl-overlay" onclick="if(event.target===this)cerrarXl()"><div class="modal-sheet xl-sheet" id="xl-sheet"></div></div>
 <div id="toast"></div>
 
 <script>
@@ -482,7 +505,7 @@ function renderHome(){
   const idx=getIndex();
   const list=document.getElementById("eval-list");
   if(!idx.length){
-    list.innerHTML=`<div class="eval-empty"><svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg><p>No hay evaluaciones guardadas.<br>Crea una nueva o importa un JSON.</p></div>`;
+    list.innerHTML=`<div class="eval-empty"><svg viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 00-2 2v12a2 2 0 002 2h10a2 2 0 002-2V7a2 2 0 00-2-2h-2M9 5a2 2 0 002 2h2a2 2 0 002-2M9 5a2 2 0 012-2h2a2 2 0 012 2"/></svg><p>No hay evaluaciones guardadas.<br>Crea una nueva o importa un JSON o un Excel.</p></div>`;
     return;
   }
   const sorted=[...idx].sort((a,b)=>(b.updatedAt||"").localeCompare(a.updatedAt||""));
@@ -1299,54 +1322,449 @@ function duplicateEval(){
   toast("Evaluación duplicada","success");
 }
 
+// Crea/actualiza una evaluación a partir del formato JSON compartido (usado por JSON y Excel)
+function importarDatos(imported){
+  const newId=imported.evalId||genId();
+  const s=freshState();
+  if(imported.header)s.header=imported.header;
+  if(imported.buildings)s.buildings=imported.buildings;
+  if(imported.hiddenElems)s.hiddenElems=imported.hiddenElems;
+  if(imported.evaluacion){
+    s.components={};
+    s.extraComps={};
+    imported.evaluacion.forEach(r=>{
+      s.components[r.key]={checked:true,cantidad:r.cantidad,anioReemp:r.anioUltimoReemplazo,condicion:r.condicion,ajuste:r.ajusteAnios,info:r.informacionAdicional};
+      const parts=String(r.key).split("_");
+      const elemNum=parseInt(parts[0]);
+      const compIdx=parseInt(parts[1]);
+      const instance=parseInt(parts[2]);
+      const bldgIdx=parseInt(parts[3]);
+      const eKey=`${elemNum}_${bldgIdx}`;
+      if(compIdx>=1000){
+        if(!s.extraComps[eKey])s.extraComps[eKey]=[];
+        const inst=compIdx-1000;
+        if(!s.extraComps[eKey].some(x=>x.type==="custom"&&x.instance===inst)){
+          s.extraComps[eKey].push({type:"custom",name:r.componente||"Componente personalizado",unit:r.unidad||"N",instance:inst});
+        }
+      }else if(instance>0){
+        if(!s.extraComps[eKey])s.extraComps[eKey]=[];
+        if(!s.extraComps[eKey].some(x=>x.type==="dup"&&x.compIdx===compIdx&&x.instance===instance)){
+          s.extraComps[eKey].push({type:"dup",compIdx:compIdx,instance:instance});
+        }
+      }
+    });
+  }
+  saveEval(newId,s);
+  const idx=getIndex();
+  const existing=idx.find(e=>e.id===newId);
+  const meta={id:newId,name:s.header.uso||"Importado",dir:s.header.dir||"",fecha:s.header.fecha||"",
+    whq:(s.buildings||[]).find(b=>b.numWHQ)?.numWHQ||"",
+    compCount:Object.values(s.components).filter(c=>c.checked).length,updatedAt:new Date().toISOString()};
+  if(existing)Object.assign(existing,meta);else idx.push(meta);
+  saveIndex(idx);
+  return newId;
+}
 function handleImport(event){
   const file=event.target.files[0];if(!file)return;
   const reader=new FileReader();
   reader.onload=e=>{
     try{
-      const imported=JSON.parse(e.target.result);
-      const newId=imported.evalId||genId();
-      const s=freshState();
-      if(imported.header)s.header=imported.header;
-      if(imported.buildings)s.buildings=imported.buildings;
-      if(imported.hiddenElems)s.hiddenElems=imported.hiddenElems;
-      if(imported.evaluacion){
-        s.components={};
-        s.extraComps={};
-        imported.evaluacion.forEach(r=>{
-          s.components[r.key]={checked:true,cantidad:r.cantidad,anioReemp:r.anioUltimoReemplazo,condicion:r.condicion,ajuste:r.ajusteAnios,info:r.informacionAdicional};
-          const parts=String(r.key).split("_");
-          const elemNum=parseInt(parts[0]);
-          const compIdx=parseInt(parts[1]);
-          const instance=parseInt(parts[2]);
-          const bldgIdx=parseInt(parts[3]);
-          const eKey=`${elemNum}_${bldgIdx}`;
-          if(compIdx>=1000){
-            if(!s.extraComps[eKey])s.extraComps[eKey]=[];
-            const inst=compIdx-1000;
-            if(!s.extraComps[eKey].some(x=>x.type==="custom"&&x.instance===inst)){
-              s.extraComps[eKey].push({type:"custom",name:r.componente||"Componente personalizado",unit:r.unidad||"N",instance:inst});
-            }
-          }else if(instance>0){
-            if(!s.extraComps[eKey])s.extraComps[eKey]=[];
-            if(!s.extraComps[eKey].some(x=>x.type==="dup"&&x.compIdx===compIdx&&x.instance===instance)){
-              s.extraComps[eKey].push({type:"dup",compIdx:compIdx,instance:instance});
-            }
-          }
-        });
-      }
-      saveEval(newId,s);
-      const idx=getIndex();
-      const existing=idx.find(e=>e.id===newId);
-      const meta={id:newId,name:s.header.uso||"Importado",dir:s.header.dir||"",fecha:s.header.fecha||"",
-        whq:(s.buildings||[]).find(b=>b.numWHQ)?.numWHQ||"",
-        compCount:Object.values(s.components).filter(c=>c.checked).length,updatedAt:new Date().toISOString()};
-      if(existing)Object.assign(existing,meta);else idx.push(meta);
-      saveIndex(idx);renderHome();toast("Evaluación importada","success");
+      importarDatos(JSON.parse(e.target.result));
+      renderHome();toast("Evaluación importada","success");
     }catch(err){toast("Error: archivo inválido","error")}
     event.target.value="";
   };
   reader.readAsText(file);
+}
+
+// ══ EXCEL IMPORT START ══════════════════════════════════
+// Convierte un DC-97-S (.xlsm/.xlsx) ya llenado al mismo JSON que exporta la app.
+// Sin dependencias: ZIP con DecompressionStream (nativo) + lector XML ligero.
+// Port fiel de excel_a_json.py (mantener ambos sincronizados).
+const XL=(()=>{
+  const td=new TextDecoder("utf-8");
+  let _san=0;                                   // campos de texto modificados por seguridad
+  const norm=s=>String(s==null?"":s).normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^\x00-\x7f]/g,"").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
+  // texto limpio; neutraliza < > " (el resto de la app inserta textos con innerHTML)
+  const txt=v=>{
+    if(v==null)return "";
+    if(typeof v==="number")return String(v);
+    let t=String(v).trim();
+    const u=t.replace(/</g,"‹").replace(/>/g,"›").replace(/"/g,"”");
+    if(u!==t){_san++;t=u}
+    return t;
+  };
+  const empty=v=>v==null||v==="";
+
+  // ── ZIP ──
+  async function inflate(data){
+    if(typeof DecompressionStream==="undefined")throw new Error("Tu navegador no soporta leer Excel sin conexión (falta DecompressionStream). Actualiza Chrome/Safari o usa el JSON.");
+    const ds=new DecompressionStream("deflate-raw");
+    const w=ds.writable.getWriter();
+    w.write(data).catch(()=>{});w.close().catch(()=>{});
+    return new Uint8Array(await new Response(ds.readable).arrayBuffer());
+  }
+  function zipOpen(buf){
+    const u8=new Uint8Array(buf),dv=new DataView(u8.buffer,u8.byteOffset,u8.byteLength);
+    let e=u8.length-22;
+    while(e>=0&&dv.getUint32(e,true)!==0x06054b50)e--;
+    if(e<0)throw new Error("El archivo no es un Excel válido (.xlsm/.xlsx).");
+    const n=dv.getUint16(e+10,true);let p=dv.getUint32(e+16,true);
+    const files={};
+    for(let i=0;i<n;i++){
+      if(dv.getUint32(p,true)!==0x02014b50)break;
+      const method=dv.getUint16(p+10,true),csize=dv.getUint32(p+20,true);
+      const nlen=dv.getUint16(p+28,true),elen=dv.getUint16(p+30,true),clen=dv.getUint16(p+32,true),lho=dv.getUint32(p+42,true);
+      files[td.decode(u8.subarray(p+46,p+46+nlen))]={method,csize,lho};
+      p+=46+nlen+elen+clen;
+    }
+    const read=async name=>{
+      const f=files[name];if(!f)return null;
+      const nl=dv.getUint16(f.lho+26,true),el=dv.getUint16(f.lho+28,true),s=f.lho+30+nl+el;
+      const data=u8.subarray(s,s+f.csize);
+      if(f.method===0)return data;
+      if(f.method!==8)throw new Error("Compresión ZIP no soportada ("+f.method+")");
+      return inflate(data);
+    };
+    return{text:async n=>{const d=await read(n);return d?td.decode(d):null}};
+  }
+
+  // ── XML ──
+  const unesc=s=>s.replace(/&(#x?[0-9a-fA-F]+|amp|lt|gt|quot|apos);/g,(m,g)=>{
+    if(g[0]==="#"){const c=(g[1]==="x"||g[1]==="X")?parseInt(g.slice(2),16):parseInt(g.slice(1),10);try{return String.fromCodePoint(c)}catch(e){return m}}
+    return{amp:"&",lt:"<",gt:">",quot:'"',apos:"'"}[g];
+  });
+  const decodeStr=s=>unesc(s).replace(/_x([0-9A-Fa-f]{4})_/g,(m,h)=>String.fromCharCode(parseInt(h,16)));
+  const attrs=s=>{const o={};s.replace(/([\w:.-]+)\s*=\s*"([^"]*)"/g,(m,k,v)=>{o[k]=unesc(v);return m});return o};
+  const colNum=L=>{let n=0;for(const ch of L)n=n*26+ch.charCodeAt(0)-64;return n};
+
+  function parseSST(xml){
+    const out=[];if(!xml)return out;
+    const re=/<si\b[^>]*?(?:\/>|>([\s\S]*?)<\/si>)/g;let m;
+    while((m=re.exec(xml))){
+      const body=(m[1]||"").replace(/<rPh\b[\s\S]*?<\/rPh>/g,"");let t="";
+      body.replace(/<t\b[^>]*?(?:\/>|>([\s\S]*?)<\/t>)/g,(q,x)=>{t+=x||"";return q});
+      out.push(decodeStr(t));
+    }
+    return out;
+  }
+  function parseSheet(xml,sst){
+    const rows=new Map();let maxR=0,maxC=0;
+    const re=/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g;let m;
+    while((m=re.exec(xml))){
+      const a=attrs(m[1]);const mm=/^([A-Z]+)(\d+)$/.exec(a.r||"");if(!mm)continue;
+      const c=colNum(mm[1]),r=+mm[2],body=m[2]||"",t=a.t||"n";
+      const f=/<f\b/.test(body);let v=null;
+      const vm=/<v>([\s\S]*?)<\/v>/.exec(body);
+      if(t==="inlineStr"){const is=/<is>([\s\S]*?)<\/is>/.exec(body);if(is){let s="";is[1].replace(/<t\b[^>]*>([\s\S]*?)<\/t>/g,(q,x)=>{s+=x;return q});v=decodeStr(s)}}
+      else if(vm){
+        if(t==="s")v=sst[+vm[1]]??null;
+        else if(t==="str")v=decodeStr(vm[1]);
+        else if(t==="b")v=vm[1]==="1";
+        else if(t==="e")v=null;
+        else v=vm[1]===""?null:Number(vm[1]);
+      }
+      if(!rows.has(r))rows.set(r,new Map());
+      rows.get(r).set(c,{v,f});
+      if(r>maxR)maxR=r;if(c>maxC)maxC=c;
+    }
+    const merges=[];
+    xml.replace(/<mergeCell\b[^>]*?ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/g,(q,c1,r1,c2,r2)=>{merges.push({c:colNum(c1),r1:+r1,c2:colNum(c2),r2:+r2});return q});
+    const cell=(r,c)=>{const x=rows.get(r);return x?x.get(c):undefined};
+    return{maxR,maxC,merges,
+      val:(r,c)=>{const x=cell(r,c);return x?x.v:null},          // fórmula -> valor en caché
+      isF:(r,c)=>{const x=cell(r,c);return !!(x&&x.f)},
+      lit:(r,c)=>{const x=cell(r,c);return x&&!x.f&&typeof x.v==="string"?x.v:""}};
+  }
+
+  // ── mapeos ──
+  const COND_MANT={promedio:"1 - Promedio",buena:"2 - Buena",mala:"3 - Mala"};
+  const COND_EDIF={"se necesita remodelacion grande":"1 - Se Necesita Remodelación Grande","se necesita remodelacion pequena":"2 - Se Necesita Remodelación Pequeña","reemplazar o desechar":"3 - Reemplazar o Desechar","no se necesita construccion":"4 - No Se Necesita Construcción"};
+  const has=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
+  function mapCond(valor,tabla,avisos,et){
+    let t=txt(valor);if(!t)return "";
+    t=t.replace(/^\s*\d\s*[-–.)]\s*/,"");const k=norm(t);
+    if(has(tabla,k))return tabla[k];
+    avisos.push(`${et}: valor no reconocido «${txt(valor)}» (se deja vacío)`);return "";
+  }
+  function enLista(valor,lista,avisos,et){
+    const t=txt(valor);if(!t)return "";
+    for(const x of lista)if(norm(x)===norm(t))return x;
+    avisos.push(`${et}: «${t}» no está en las listas de la app (se conserva tal cual)`);return t;
+  }
+  const serialISO=(n,d1904)=>new Date(Date.UTC(d1904?1904:1899,d1904?0:11,d1904?1:30)+Math.floor(n)*86400000).toISOString().slice(0,10);
+
+  // ── lectura de la hoja Evaluación ──
+  function buscarEtiqueta(S,et,r0=1,r1=40){
+    const k=norm(et);
+    for(let r=r0;r<=Math.min(r1,S.maxR);r++)for(let c=1;c<=S.maxC;c++){
+      const x=S.lit(r,c);if(x&&norm(x).startsWith(k))return[r,c];
+    }
+    return null;
+  }
+  function valDerecha(S,r,c,alcance=5){
+    for(let cc=c+1;cc<=c+alcance;cc++){const v=S.val(r,cc);if(!empty(v))return v}
+    return null;
+  }
+  function leerEncabezado(S,cat,avisos,d1904){
+    const h={};
+    const campo=et=>{const p=buscarEtiqueta(S,et);if(!p){avisos.push(`Encabezado: no encontré la etiqueta «${et}»`);return null}return valDerecha(S,p[0],p[1])};
+    let p=buscarEtiqueta(S,"Descripción breve");
+    const desc=p?S.val(p[0]+1,p[1]):"";
+    let fecha=campo("Fecha de Evaluación");
+    if(typeof fecha==="number")fecha=serialISO(fecha,d1904);
+    else if(typeof fecha==="string"){
+      const m=/^\s*(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})\s*$/.exec(fecha);
+      if(m)fecha=`${m[3]}-${m[2].padStart(2,"0")}-${m[1].padStart(2,"0")}`;
+    }
+    h.desc=txt(desc);h.fecha=txt(fecha);
+    p=buscarEtiqueta(S,"Año en Curso");
+    let anio=p?valDerecha(S,p[0],p[1],2):null;
+    if(typeof anio!=="number"&&/^\d{4}/.test(h.fecha))anio=+h.fecha.slice(0,4);
+    h.anio=txt(anio);
+    h.dir=txt(campo("Dirección de Sitio"));
+    h.clima=enLista(campo("Clima"),cat.climates,avisos,"Clima");
+    h.unidad=enLista(campo("Unidad de Medida"),cat.units,avisos,"Unidad de medida");
+    h.uso=enLista(campo("Uso Principal"),cat.primary_uses,avisos,"Uso principal");
+    p=buscarEtiqueta(S,"Oficina");
+    h.oficina=enLista(p?valDerecha(S,p[0],p[1],2):"",cat.offices,avisos,"Oficina");
+    h.cong=txt(campo("Número de Congregaciones"));
+    h.audit=txt(campo("Número de Auditorios"));
+    const ne=campo("Número de Edificios");
+    const n=empty(ne)?1:parseInt(parseFloat(ne),10);
+    h.numEdif=Number.isFinite(n)?n:1;
+    h.latitud="";h.longitud="";
+    return h;
+  }
+  function leerEdificios(S,n,cat,avisos){
+    const pos=buscarEtiqueta(S,"Número de Edificio WHQ");
+    if(!pos)throw new Error("No encontré la tabla de edificios (etiqueta «Número de Edificio WHQ»). ¿Es un DC-97-S?");
+    const hr=pos[0],cols={};
+    const prefs=[["numWHQ","numero de edificio whq"],["nombre","nombre del edificio"],["pisos","numero de pisos"],["catOcup","categoria de ocupacion"],["area","total de area"],["anioConst","ano de contrucci"],["anioConst","ano de construcci"],["anioRemLastRem","ano de ultima remodel"],["condMant","condicion de mantenimiento"],["condEdif","condicion del edificio"],["anioRemProy","ano en que se proyecta"]];
+    for(let c=1;c<=S.maxC;c++){const t=norm(S.val(hr,c));for(const[k,pf]of prefs)if(t.startsWith(pf)&&!(k in cols))cols[k]=c}
+    const filas=[];
+    for(let r=hr+1;r<=S.maxR;r++)if(/^edificio \d+/.test(norm(S.val(r,6))))filas.push(r);
+    const edifs=[];
+    filas.slice(0,n).forEach((r,i)=>{
+      const g=k=>k in cols?S.val(r,cols[k]):null;
+      const pisos=g("pisos");
+      edifs.push({id:i+1,numWHQ:txt(g("numWHQ")),nombre:txt(g("nombre"))||`Edificio ${i+1}`,
+        pisos:empty(pisos)?1:parseInt(parseFloat(pisos),10)||1,
+        catOcup:enLista(g("catOcup"),cat.occupancy_categories,avisos,`Edificio ${i+1} categoría`),
+        area:txt(g("area")),anioConst:txt(g("anioConst")),anioRemLastRem:txt(g("anioRemLastRem")),anioRemProy:txt(g("anioRemProy")),
+        condMant:mapCond(g("condMant"),COND_MANT,avisos,`Edificio ${i+1} cond. mantenimiento`),
+        condEdif:mapCond(g("condEdif"),COND_EDIF,avisos,`Edificio ${i+1} cond. edificio`)});
+    });
+    if(edifs.length<n)avisos.push(`El encabezado dice ${n} edificios pero solo encontré ${edifs.length} filas`);
+    for(const r of filas.slice(n))
+      if(txt(S.val(r,cols.nombre||12))||txt(S.val(r,cols.numWHQ||8)))avisos.push(`Fila ${r}: hay un edificio con datos más allá de «Número de Edificios» (se ignora)`);
+    return edifs;
+  }
+  function leerCustomUnits(S){
+    const out={};if(!S)return out;
+    let r0=0,ck=-1,cu=-1;
+    for(let r=1;r<=5&&!r0;r++){
+      const vals=[];for(let c=1;c<=S.maxC;c++)vals.push(norm(S.val(r,c)));
+      const a=vals.indexOf("clave unica");if(a>=0){r0=r;ck=a+1;cu=vals.indexOf("unidad")+1}
+    }
+    if(!r0||cu<1)return out;
+    for(let r=r0+1;r<=S.maxR;r++){
+      const k=S.val(r,ck);if(empty(k))continue;
+      const s=String(k),i=s.indexOf("_");if(i<0)continue;
+      const num=s.slice(0,i);if(/^\d+$/.test(num))out[`${+num}|${norm(s.slice(i+1))}`]=txt(S.val(r,cu));
+    }
+    return out;
+  }
+  const RE_PISO=/^\s*Piso\s+(\d+)\s*\(\s*Edificio:\s*(.*?)\s*\)\s*$/i,RE_EDIF=/^\s*Edificio:\s*(.*?)\s*$/i;
+
+  function leerComponentes(S,edifs,cat,customUnits,avisos,stats){
+    const elems={};for(const e of cat.elements)elems[e.num]=e;
+    const idxComp={};for(const e of cat.elements)e.components.forEach((c,i)=>{idxComp[`${e.num}|${norm(c.comp)}`]=[i,c]});
+    let hr=0;
+    for(let r=1;r<=S.maxR;r++)if(norm(S.val(r,6)).startsWith("no de elemento")){hr=r;break}
+    if(!hr)throw new Error("No encontré el encabezado de la tabla de componentes («No. de Elemento»). ¿Es un DC-97-S?");
+    const cols={};
+    const prefs=[["elem","no de elemento"],["comp","componente de elemento"],["unit","unidad"],["cant","cantidad"],["anio","ultimo ano"],["cond","no de condicion"],["ajuste","ajuste de anos"],["info","informacion adicional"]];
+    for(let c=1;c<=S.maxC;c++){const t=norm(S.val(hr,c));for(const[k,pf]of prefs)if(t.startsWith(pf)&&!(k in cols))cols[k]=c}
+    const faltan=["elem","comp","cant","anio","cond","ajuste","info"].filter(k=>!(k in cols));
+    if(faltan.length)throw new Error("Faltan columnas en la tabla de componentes: "+faltan.join(", "));
+    let secCol=0;
+    for(let c=1;c<8&&!secCol;c++)for(let r=hr+1;r<=Math.min(hr+6,S.maxR);r++)if(txt(S.val(r,c)).toLowerCase().startsWith("sitio")){secCol=c;break}
+    // Sin rótulos (Excel sin valores calculados, p. ej. generado por script): inferir por bloques combinados
+    const bloques=new Map();
+    if(!secCol){
+      secCol=3;
+      const starts=S.merges.filter(m=>m.c===secCol&&m.c2===secCol&&m.r1>hr).map(m=>m.r1).sort((a,b)=>a-b);
+      const esperado=[["sitio"]];
+      edifs.forEach((b,e)=>{esperado.push(["edif",e]);for(let p=0;p<b.pisos;p++)esperado.push(["piso",e,p])});
+      if(starts.length!==esperado.length)throw new Error("No pude identificar las secciones (Sitio / Edificio / Piso) porque el archivo no tiene valores calculados. Ábrelo en Excel, guárdalo y vuelve a importarlo.");
+      starts.forEach((r,i)=>bloques.set(r,esperado[i]));
+      avisos.push("El archivo no tenía valores calculados (¿generado sin abrirlo en Excel?): las secciones se infirieron por su estructura");
+    }
+
+    const out=[],usadas=new Set(),cntInst={},cntCustom={};
+    let secc=null,curE=-1;
+    for(let r=hr+1;r<=S.maxR;r++){
+      if(bloques.has(r)){
+        secc=bloques.get(r);if(secc[0]!=="sitio")curE=secc[1];
+        if(secc[0]==="edif")usadas.add(secc[1]);
+        const nb=secc[0]==="sitio"?"":edifs[secc[1]].nombre;
+        stats.secciones.push([r,secc[0]==="sitio"?"Sitio":secc[0]==="edif"?`Edificio: ${nb}`:`Piso ${secc[2]+1} (Edificio: ${nb})`]);
+      }
+      const s=bloques.size?"":txt(S.val(r,secCol));
+      if(s){
+        let m;
+        if(s.toLowerCase()==="sitio"){secc=["sitio"];stats.secciones.push([r,"Sitio"])}
+        else if((m=RE_PISO.exec(s))){
+          const n=+m[1],nombre=m[2];
+          if(curE<0){avisos.push(`Fila ${r}: «${s}» aparece antes de un edificio`);secc=null;continue}
+          if(norm(nombre)!==norm(edifs[curE].nombre))avisos.push(`Fila ${r}: la sección «${s}» no coincide con el edificio ${curE+1} («${edifs[curE].nombre}»)`);
+          if(n>edifs[curE].pisos)avisos.push(`Fila ${r}: Piso ${n} excede los ${edifs[curE].pisos} pisos declarados`);
+          secc=["piso",curE,n-1];stats.secciones.push([r,s]);
+        }else if((m=RE_EDIF.exec(s))){
+          const nombre=m[1];
+          const nxt=edifs.findIndex((_,i)=>!usadas.has(i));
+          let e;
+          if(nxt>=0&&norm(edifs[nxt].nombre)===norm(nombre))e=nxt;
+          else{
+            e=edifs.findIndex((b,i)=>!usadas.has(i)&&norm(b.nombre)===norm(nombre));
+            if(e<0)e=nxt;
+            avisos.push(`Fila ${r}: la sección «${s}» no coincide en orden/nombre con la tabla de edificios; asignada al edificio ${e<0?"ninguno":e+1}`);
+          }
+          if(e<0){avisos.push(`Fila ${r}: sección «${s}» sin edificio disponible (se ignora)`);secc=null;continue}
+          usadas.add(e);curE=e;secc=["edif",e];stats.secciones.push([r,s]);
+        }
+        // sin `continue`: la misma fila puede traer el primer componente de la sección
+      }
+      const f=S.val(r,cols.elem),p=S.val(r,cols.comp);
+      if(empty(f)&&empty(p))continue;
+      if(empty(p)){stats.slotsVacios++;continue}
+      if(!secc){avisos.push(`Fila ${r}: componente fuera de una sección (se ignora)`);continue}
+      const num=Math.trunc(Number(f));
+      if(!Number.isFinite(num)){avisos.push(`Fila ${r}: número de elemento inválido «${f}»`);continue}
+      const el=elems[num];
+      if(!el){avisos.push(`Fila ${r}: elemento ${num} no existe en el catálogo (se ignora)`);continue}
+      const esperado={sitio:"Sitio",edif:"Edificio",piso:"Pisos"}[secc[0]];
+      if(el.cat!==esperado){avisos.push(`Fila ${r}: el elemento ${num} «${el.name}» es de ${el.cat} pero está en una sección de ${esperado} (se ignora)`);continue}
+      const eIdx=secc[0]==="sitio"?0:secc[1],pIdx=secc[0]==="piso"?secc[2]:0;
+      const bldg=secc[0]==="sitio"?0:(secc[0]==="edif"?eIdx:eIdx*10+pIdx);
+      const nombreComp=txt(p),hit=idxComp[`${num}|${norm(nombreComp)}`];
+      let key,unidad,nom,custom=false,inst=0;
+      if(hit){
+        const ci=hit[0];const ik=`${num}|${ci}|${bldg}`;
+        inst=cntInst[ik]||0;cntInst[ik]=inst+1;
+        key=`${num}_${ci}_${inst}_${bldg}`;unidad=hit[1].unit;nom=hit[1].comp;
+        stats.catalogo++;if(inst)stats.duplicados++;
+      }else{
+        const ck=`${num}|${bldg}`;const n=(cntCustom[ck]||0)+1;cntCustom[ck]=n;
+        key=`${num}_${1000+n}_0_${bldg}`;nom=nombreComp;custom=true;
+        unidad="unit" in cols?txt(S.val(r,cols.unit)):"";
+        if(!["L","A","N"].includes(unidad))unidad=customUnits[`${num}|${norm(nom)}`]||"";
+        if(!["L","A","N"].includes(unidad)){avisos.push(`Fila ${r}: no pude determinar la unidad del personalizado «${nom}»; se usa N`);unidad="N"}
+        stats.personalizados.push([r,num,nom,unidad]);
+      }
+      let cond=txt(S.val(r,cols.cond));
+      if(cond&&!["1","2","3","4"].includes(cond)){avisos.push(`Fila ${r}: condición «${cond}» fuera de 1-4 (se deja vacía)`);cond=""}
+      const ajuste=S.isF(r,cols.ajuste)?"":txt(S.val(r,cols.ajuste));
+      if(ajuste)stats.ajustesReales++;
+      const anio=txt(S.val(r,cols.anio));
+      if(/^\d+$/.test(anio)&&!(+anio>=1800&&+anio<=2100))avisos.push(`Fila ${r}: año ${anio} fuera de rango razonable en «${nom}» (se importa tal cual)`);
+      const cant=txt(S.val(r,cols.cant));
+      if(!cant)avisos.push(`Fila ${r}: «${nom}» sin cantidad`);
+      if(!cond)avisos.push(`Fila ${r}: «${nom}» sin condición`);
+      const b=eIdx<edifs.length?edifs[eIdx]:{nombre:`Edificio ${eIdx+1}`};
+      const etiqueta=secc[0]==="sitio"?"Sitio":(secc[0]==="edif"?b.nombre:`${b.nombre} / Piso ${pIdx+1}`);
+      out.push({key,categoria:el.cat,elemento:el.name,elementoNum:num,componente:nom,unidad,
+        instancia:custom?0:inst,edificioIdx:eIdx,pisoIdx:pIdx,edificio:etiqueta,
+        cantidad:cant,anioUltimoReemplazo:anio,condicion:cond,ajusteAnios:ajuste,
+        informacionAdicional:txt(S.val(r,cols.info))});
+    }
+    return out;
+  }
+
+  // ── API ──
+  async function convertir(buf,cat){
+    _san=0;
+    const z=zipOpen(buf);
+    const wbXml=await z.text("xl/workbook.xml");
+    if(!wbXml)throw new Error("El archivo no es un libro de Excel (.xlsm/.xlsx).");
+    const relXml=(await z.text("xl/_rels/workbook.xml.rels"))||"";
+    const rels={};
+    relXml.replace(/<Relationship\b([^>]*?)\/?>/g,(m,a)=>{const o=attrs(a);if(o.Id)rels[o.Id]=o.Target;return m});
+    const sheets={};
+    wbXml.replace(/<sheet\b([^>]*?)\/?>/g,(m,a)=>{const o=attrs(a),t=rels[o["r:id"]];if(o.name&&t)sheets[norm(o.name)]=t.startsWith("/")?t.slice(1):"xl/"+t;return m});
+    if(!sheets["evaluacion"])throw new Error("El archivo no tiene la hoja «Evaluación»: no parece un DC-97-S.");
+    const d1904=/<workbookPr\b[^>]*date1904="(1|true)"/.test(wbXml);
+    const sst=parseSST(await z.text("xl/sharedStrings.xml"));
+    const S=parseSheet(await z.text(sheets["evaluacion"]),sst);
+    const E=sheets["elementos"]?parseSheet(await z.text(sheets["elementos"]),sst):null;
+    const avisos=[],stats={secciones:[],slotsVacios:0,catalogo:0,duplicados:0,personalizados:[],ajustesReales:0};
+    const header=leerEncabezado(S,cat,avisos,d1904);
+    const edifs=leerEdificios(S,header.numEdif,cat,avisos);
+    const evaluacion=leerComponentes(S,edifs,cat,leerCustomUnits(E),avisos,stats);
+    header.whq=(edifs.find(b=>b.numWHQ)||{}).numWHQ||"";
+    if(_san)avisos.push(`Se reemplazaron los caracteres < > " por ‹ › ” en ${_san} campo(s) de texto, por seguridad`);
+    return{data:{version:"DC-97-S",exportDate:new Date().toISOString(),header,buildings:edifs,hiddenElems:[],evaluacion},stats,avisos};
+  }
+  return{convertir,norm};
+})();
+// ══ EXCEL IMPORT END ════════════════════════════════════
+
+// ══ IMPORTAR DESDE EXCEL (interfaz) ═══════════════════
+let _xlPending=null;
+function esc(s){return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function readAB(file){return new Promise((res,rej)=>{const fr=new FileReader();fr.onload=()=>res(fr.result);fr.onerror=()=>rej(new Error("No pude leer el archivo."));fr.readAsArrayBuffer(file)})}
+function abrirXl(html){const sh=document.getElementById("xl-sheet");sh.innerHTML=html;sh.scrollTop=0;document.getElementById("xl-overlay").classList.add("show")}
+function cerrarXl(){document.getElementById("xl-overlay").classList.remove("show");_xlPending=null}
+function xlError(msg){abrirXl(`<h3>No se pudo importar</h3><p>${esc(msg)}</p><div class="modal-btns"><button class="btn btn-secondary" onclick="cerrarXl()">Cerrar</button></div>`)}
+async function handleImportExcel(event){
+  const input=event.target,file=input.files&&input.files[0];
+  if(!file)return;
+  try{
+    toast("Analizando Excel…");
+    const res=await XL.convertir(await readAB(file),CATALOG);
+    _xlPending={res,name:file.name};
+    abrirXl(xlPreviewHTML(res,file.name,xlExistente(res.data)));
+  }catch(err){xlError(err&&err.message?err.message:"No pude leer el archivo.")}
+  input.value="";
+}
+// Evaluación ya guardada con el mismo WHQ y fecha (para ofrecer reemplazarla)
+function xlExistente(d){
+  const w=(d.header.whq||"").toLowerCase(),f=d.header.fecha;
+  if(!w||!f)return null;
+  return getIndex().find(e=>(e.whq||"").toLowerCase()===w&&e.fecha===f)||null;
+}
+function xlPreviewHTML(res,fileName,match){
+  const d=res.data,h=d.header,st=res.stats,ev=d.evaluacion;
+  const nSitio=ev.filter(x=>x.categoria==="Sitio").length;
+  const edifs=d.buildings.map((b,i)=>{
+    const n=ev.filter(x=>x.edificioIdx===i&&x.categoria!=="Sitio").length;
+    return `<div class="xl-row"><span>${esc(b.nombre)}${b.numWHQ?` · ${esc(b.numWHQ)}`:""} · ${b.pisos} piso${b.pisos>1?"s":""}</span><span>${n} comp.</span></div>`;
+  }).join("");
+  const pills=[`<span class="eval-pill green">${ev.length} componentes</span>`,
+    `<span class="eval-pill blue">${st.catalogo} del catálogo</span>`];
+  if(st.duplicados)pills.push(`<span class="eval-pill">${st.duplicados} duplicados</span>`);
+  if(st.personalizados.length)pills.push(`<span class="eval-pill">${st.personalizados.length} personalizados</span>`);
+  if(st.ajustesReales)pills.push(`<span class="eval-pill">${st.ajustesReales} ajustes manuales</span>`);
+  const pers=st.personalizados.length?`<div class="xl-sec">Componentes personalizados</div><div class="xl-box">${st.personalizados.map(p=>`${esc(p[2])} <span style="color:var(--txt2)">(elem. ${p[1]}, ${esc(p[3])})</span>`).join("<br>")}</div>`:"";
+  const warns=res.avisos.length?`<div class="xl-sec warn">Advertencias (${res.avisos.length})</div><div class="xl-box xl-warns">${res.avisos.map(a=>`<div>⚠ ${esc(a)}</div>`).join("")}</div>`:"";
+  const nota=match?`<div class="xl-note">Ya existe una evaluación con el mismo WHQ y fecha (<strong>${esc(match.name||"Sin nombre")}</strong>, ${match.compCount||0} componentes). Puedes reemplazarla o crear una nueva.</div>`:"";
+  const btns=match
+    ?`<button class="btn btn-primary" onclick="xlConfirmar('${esc(match.id)}')">Reemplazar la existente</button><button class="btn btn-secondary" onclick="xlConfirmar()">Crear una nueva</button>`
+    :`<button class="btn btn-primary" onclick="xlConfirmar()">Importar evaluación</button>`;
+  return `<h3>Vista previa de la importación</h3>
+    <div class="xl-file">${esc(fileName)}</div>
+    <div class="xl-box"><strong>${esc(h.uso||"Sin uso principal")}</strong><br>${esc(h.dir||"Sin dirección")}<br>${h.fecha?formatDate(h.fecha)+" · ":""}${esc(h.oficina)}${h.clima?" · "+esc(h.clima):""}${h.unidad?" · "+esc(h.unidad):""}</div>
+    <div class="xl-sec">Sitio y edificios</div>
+    <div class="xl-box"><div class="xl-row"><span>Sitio (compartido)</span><span>${nSitio} comp.</span></div>${edifs}</div>
+    <div class="xl-pills">${pills.join("")}</div>${pers}${warns}${nota}
+    <div class="modal-btns">${btns}<button class="btn btn-secondary" onclick="cerrarXl()">Cancelar</button></div>`;
+}
+function xlConfirmar(replaceId){
+  const p=_xlPending;if(!p)return;
+  p.res.data.evalId=replaceId||genId();
+  try{importarDatos(p.res.data)}catch(err){xlError("No pude guardar la evaluación: "+err.message);return}
+  cerrarXl();renderHome();toast("Evaluación importada desde Excel","success");
 }
 
 // ══ TOAST ═════════════════════════════════════════════
